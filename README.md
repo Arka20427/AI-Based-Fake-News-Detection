@@ -3,6 +3,7 @@
 A full-stack web application for detecting misinformation and analyzing news articles using Support Vector Machine (SVM) classifiers trained on the **IFND** (Indian Fake News Dataset) and **WELFake** datasets, paired with a **FastAPI** verifier that adds live Google News RSS source corroboration.
 
 ---
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/80712d4a-4762-4ab9-94c1-8118793d3aec" />
 
 ## Features
 
