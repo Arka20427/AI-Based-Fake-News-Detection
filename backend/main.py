@@ -18,11 +18,13 @@ from pydantic import BaseModel, Field
 
 
 BASE_DIR = Path(__file__).resolve().parent
-WELFAKE_MODEL_PATH = Path(
-    os.getenv("WELFAKE_MODEL_PATH", BASE_DIR / "models" / "Welfake_svm_model.joblib")
-)
+_welfake_default = BASE_DIR / "models" / "welfake_svm_model.joblib"
+if not _welfake_default.exists():
+    _welfake_default = BASE_DIR / "models" / "Welfake_svm_model.joblib"
+
+WELFAKE_MODEL_PATH = Path(os.getenv("WELFAKE_MODEL_PATH") or _welfake_default)
 IFND_MODEL_PATH = Path(
-    os.getenv("IFND_MODEL_PATH", BASE_DIR / "models" / "ifnd_svm_model.joblib")
+    os.getenv("IFND_MODEL_PATH") or (BASE_DIR / "models" / "ifnd_svm_model.joblib")
 )
 
 INDIAN_NEWS_SOURCES: list[dict[str, str]] = [
@@ -348,10 +350,19 @@ _FEED_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _CACHE_TTL_SECONDS = 300
 _MODEL_CACHE: dict[str, Any] = {}
 
+ALLOWED_ORIGINS = [
+    "https://satyapakh.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+_frontend_url = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+if _frontend_url and _frontend_url not in ALLOWED_ORIGINS:
+    ALLOWED_ORIGINS.append(_frontend_url)
+
 app = FastAPI(title="SatyaPakh Fake News Detection & Indian Newspaper Server API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
