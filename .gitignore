@@ -33,6 +33,8 @@ __pycache__/
 # Trained models & ML artifacts
 models/
 *.joblib
+!backend/models/
+!backend/models/*.joblib
 *.pkl
 *.pickle
 *.h5

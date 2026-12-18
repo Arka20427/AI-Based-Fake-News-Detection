@@ -1,4 +1,5 @@
 import html
+import logging
 import math
 import os
 import re
@@ -16,15 +17,19 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("satyapakh.backend")
 
 BASE_DIR = Path(__file__).resolve().parent
-_welfake_default = BASE_DIR / "models" / "welfake_svm_model.joblib"
+MODELS_DIR = BASE_DIR / "models"
+_welfake_default = MODELS_DIR / "welfake_svm_model.joblib"
 if not _welfake_default.exists():
-    _welfake_default = BASE_DIR / "models" / "Welfake_svm_model.joblib"
+    _welfake_default = MODELS_DIR / "Welfake_svm_model.joblib"
 
 WELFAKE_MODEL_PATH = Path(os.getenv("WELFAKE_MODEL_PATH") or _welfake_default)
 IFND_MODEL_PATH = Path(
-    os.getenv("IFND_MODEL_PATH") or (BASE_DIR / "models" / "ifnd_svm_model.joblib")
+    os.getenv("IFND_MODEL_PATH") or (MODELS_DIR / "ifnd_svm_model.joblib")
 )
 
 INDIAN_NEWS_SOURCES: list[dict[str, str]] = [
@@ -349,6 +354,7 @@ BN_REAL_CUES = {
 _FEED_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _CACHE_TTL_SECONDS = 300
 _MODEL_CACHE: dict[str, Any] = {}
+_MODEL_ERRORS: dict[str, str] = {}
 
 ALLOWED_ORIGINS = [
     "https://satyapakh.vercel.app",
@@ -408,17 +414,70 @@ def _logit(p: float) -> float:
     return math.log(p / (1.0 - p))
 
 
-def load_model(key: Literal["welfake", "ifnd"]) -> Any:
-    if key in _MODEL_CACHE:
-        return _MODEL_CACHE[key]
+def _resolve_model_path(key: Literal["welfake", "ifnd"]) -> Path:
     path = IFND_MODEL_PATH if key == "ifnd" else WELFAKE_MODEL_PATH
     if not path.is_absolute():
         path = BASE_DIR / path
+    if not path.exists() and MODELS_DIR.is_dir():
+        target_name = path.name.lower()
+        for candidate in MODELS_DIR.iterdir():
+            if candidate.is_file() and candidate.name.lower() == target_name:
+                return candidate
+    return path
+
+
+def try_load_model(key: Literal["welfake", "ifnd"]) -> tuple[Any | None, str | None]:
+    if key in _MODEL_CACHE:
+        return _MODEL_CACHE[key], None
+
+    path = _resolve_model_path(key)
     if not path.exists():
-        raise HTTPException(status_code=503, detail=f"Model file not found: {path}")
-    model = joblib.load(path)
-    _MODEL_CACHE[key] = model
+        available = (
+            sorted(p.name for p in MODELS_DIR.iterdir())
+            if MODELS_DIR.is_dir()
+            else []
+        )
+        err_msg = (
+            f"Model '{key}' file not found at {path} "
+            f"(BASE_DIR={BASE_DIR}, models_dir_files={available})"
+        )
+        _MODEL_ERRORS[key] = err_msg
+        logger.error(err_msg)
+        return None, err_msg
+
+    try:
+        model = joblib.load(path)
+        _MODEL_CACHE[key] = model
+        _MODEL_ERRORS.pop(key, None)
+        logger.info("Loaded SVM model '%s' from %s", key, path)
+        return model, None
+    except Exception as exc:
+        err_msg = f"Failed to load model '{key}' from {path}: {type(exc).__name__}: {exc}"
+        _MODEL_ERRORS[key] = err_msg
+        logger.exception(err_msg)
+        return None, err_msg
+
+
+def load_model(key: Literal["welfake", "ifnd"]) -> Any:
+    model, err = try_load_model(key)
+    if model is None:
+        raise HTTPException(status_code=503, detail=err or f"Model '{key}' unavailable")
     return model
+
+
+def _infer_model_prob_safe(
+    key: Literal["welfake", "ifnd"], content: str, temperature: float = 2.65
+) -> tuple[float | None, str | None]:
+    model, load_err = try_load_model(key)
+    if model is None:
+        return None, load_err
+    try:
+        return _model_real_probability(model, content, temperature=temperature), None
+    except Exception as exc:
+        err_msg = f"Inference failed for model '{key}': {type(exc).__name__}: {exc}"
+        _MODEL_ERRORS[key] = err_msg
+        logger.exception(err_msg)
+        return None, err_msg
 
 
 def _model_real_probability(model: Any, content: str, temperature: float = 2.65) -> float:
@@ -735,8 +794,17 @@ def _extract_linguistic_delta(headline: str, body: str, url: str | None) -> dict
 
 @app.get("/")
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict[str, Any]:
+    models_status: dict[str, dict[str, Any]] = {}
+    for key in ("welfake", "ifnd"):
+        resolved = _resolve_model_path(key)
+        models_status[key] = {
+            "loaded": key in _MODEL_CACHE,
+            "exists": resolved.exists(),
+            "path": str(resolved),
+            "error": _MODEL_ERRORS.get(key),
+        }
+    return {"status": "ok", "models": models_status}
 
 
 @app.get("/news/sources")
@@ -786,11 +854,8 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
     effective_headline = headline or (body[:140] if body else f"Source check: {url}")
     content = "\n".join(part for part in (headline, body) if part).strip() or (url or "")
 
-    welfake_model = load_model("welfake")
-    ifnd_model = load_model("ifnd")
-
-    welfake_real = _model_real_probability(welfake_model, content, temperature=2.65)
-    ifnd_real = _model_real_probability(ifnd_model, content, temperature=2.65)
+    welfake_real, welfake_err = _infer_model_prob_safe("welfake", content, temperature=2.65)
+    ifnd_real, ifnd_err = _infer_model_prob_safe("ifnd", content, temperature=2.65)
 
     ling = _extract_linguistic_delta(effective_headline, body, url)
     indian_context = _is_indian_context(content, url)
@@ -805,12 +870,13 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
         )
 
     # Fuse SVM probabilities + bilingual NLP features + live newspaper corroboration
+    model_errors = [err for err in (welfake_err, ifnd_err) if err]
     if ling["is_bengali"]:
         # Saved TF-IDF SVMs were trained on English corpora; anchor Bengali classification on
         # Bengali forensic linguistics + publisher trust + live Bengali newspaper RSS corroboration.
         base_logit = 0.0
         ling_weight = 1.65
-    else:
+    elif welfake_real is not None and ifnd_real is not None:
         svm_real = (
             (0.60 * ifnd_real + 0.40 * welfake_real)
             if indian_context
@@ -818,6 +884,18 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
         )
         base_logit = _logit(svm_real) * 1.15
         ling_weight = 0.95
+    elif welfake_real is not None or ifnd_real is not None:
+        available_real = ifnd_real if ifnd_real is not None else welfake_real
+        assert available_real is not None
+        base_logit = _logit(available_real) * 1.05
+        ling_weight = 1.15
+    else:
+        logger.warning(
+            "Both SVM models unavailable on /api/verify; using heuristic + RSS fallback. Errors: %s",
+            "; ".join(model_errors),
+        )
+        base_logit = 0.0
+        ling_weight = 1.5
 
     corroboration_boost = 0.0
     if len(matched_articles) >= 2:
@@ -859,11 +937,22 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
         )
     if indian_context and verdict == "FAKE":
         trust_notes.append("Indian-news context detected; Cyber Cell (1930 / cybercrime.gov.in) guidance activated.")
+    if model_errors:
+        trust_notes.append(
+            "SVM fallback active (using available model/bilingual heuristics + live RSS corroboration)."
+        )
 
+    using_heuristic_fallback = (
+        not ling["is_bengali"] and welfake_real is None and ifnd_real is None
+    )
     summary = (
-        f"The WELFake + IFND SVM ensemble & Indian newspaper verifier classified this claim as {verdict} ({confidence}% confidence)."
-        if not ling["is_bengali"]
-        else f"Bilingual Bengali/Indian forensic verifier classified this dispatch as {verdict} ({confidence}% confidence)."
+        f"Bilingual Bengali/Indian forensic verifier classified this dispatch as {verdict} ({confidence}% confidence)."
+        if ling["is_bengali"]
+        else (
+            f"Heuristic + Indian newspaper fallback verifier classified this claim as {verdict} ({confidence}% confidence)."
+            if using_heuristic_fallback
+            else f"The WELFake + IFND SVM ensemble & Indian newspaper verifier classified this claim as {verdict} ({confidence}% confidence)."
+        )
     )
 
     news_summary = (
@@ -872,16 +961,19 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
         else "No live matching headline was returned from the checked Indian newspaper RSS servers."
     )
 
-    return {
+    model_breakdown: dict[str, float] = {}
+    if welfake_real is not None:
+        model_breakdown["WELFake"] = round(welfake_real, 4)
+    if ifnd_real is not None:
+        model_breakdown["IFND"] = round(ifnd_real, 4)
+
+    response_payload: dict[str, Any] = {
         "headline": effective_headline,
         "verdict": verdict,
         "confidence": confidence,
         "real_prob": real_prob,
         "fake_prob": fake_prob,
-        "model_breakdown": {
-            "WELFake": round(welfake_real, 4),
-            "IFND": round(ifnd_real, 4),
-        },
+        "model_breakdown": model_breakdown or None,
         "summary": summary,
         "source_trust_note": " ".join(trust_notes) if trust_notes else None,
         "news_summary": news_summary,
@@ -890,6 +982,11 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
         "indian_context": indian_context,
         "incident_date": request.incident_date,
     }
+    if model_errors:
+        response_payload["degraded_mode"] = True
+        response_payload["model_errors"] = model_errors
+
+    return response_payload
 
 
 @app.post("/predict", response_model=PredictionResponse)
