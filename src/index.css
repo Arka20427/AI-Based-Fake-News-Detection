@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   --bg-page: #f6f4ef;
   --bg-surface: #ffffff;
   --bg-inset: #f9f8f5;
@@ -30,6 +31,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --bg-page: #0c1017;
   --bg-surface: #141a24;
   --bg-inset: #0f141d;

@@ -875,6 +875,7 @@ def verify_news(request: VerifyRequest) -> dict[str, Any]:
         "matched_articles": matched_articles,
         "checked_sources": checked_sources,
         "indian_context": indian_context,
+        "incident_date": request.incident_date,
     }
 
 

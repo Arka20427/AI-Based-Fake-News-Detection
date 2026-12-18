@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { PredictionResult } from '../types/detector';
+import { formatDateDDMMYYYY, toIsoDateString } from '../utils/dateFormat';
 
 interface CyberCellReportViewProps {
   lastResult: PredictionResult | null;
@@ -60,7 +61,7 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
   const [platform, setPlatform] = useState('WhatsApp / Social Media Forward');
   const [category, setCategory] = useState('Fake News / Public Misinformation');
   const [incidentDate, setIncidentDate] = useState(
-    lastResult?.incidentDate || defaultIncidentDate || new Date().toISOString().slice(0, 10)
+    toIsoDateString(lastResult?.incidentDate) || toIsoDateString(defaultIncidentDate)
   );
   const [stateUt, setStateUt] = useState('West Bengal');
   const [reporterNotes, setReporterNotes] = useState('');
@@ -72,7 +73,7 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
       setClaimHeadline(lastResult.headline);
       setSuspectUrl(lastResult.sourceUrl ?? '');
       if (lastResult.incidentDate) {
-        setIncidentDate(lastResult.incidentDate);
+        setIncidentDate(toIsoDateString(lastResult.incidentDate));
       }
     }
   }, [lastResult]);
@@ -86,7 +87,7 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
   const dossierText = [
     '=== NATIONAL CYBER CRIME REPORTING DOSSIER (INDIA) ===',
     `Submission Target: National Cyber Crime Reporting Portal (https://cybercrime.gov.in) / Helpline 1930`,
-    `Incident Date: ${incidentDate}`,
+    `Incident Date: ${formatDateDDMMYYYY(incidentDate) || '[Not specified]'}`,
     `State / UT Jurisdiction: ${stateUt}`,
     `Incident Category: ${category}`,
     `Originating Platform / Channel: ${platform}`,
@@ -122,7 +123,9 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `cyber-cell-evidence-${incidentDate}.txt`;
+    a.download = incidentDate
+      ? `cyber-cell-evidence-${incidentDate}.txt`
+      : 'cyber-cell-evidence.txt';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -443,8 +446,9 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
                 </label>
                 <input
                   type="date"
+                  lang="en-GB"
                   value={incidentDate}
-                  onChange={(e) => setIncidentDate(e.target.value)}
+                  onChange={(e) => setIncidentDate(toIsoDateString(e.target.value))}
                   className="font-mono-tech w-full rounded-xl border px-3 py-2 text-xs outline-none"
                   style={{
                     backgroundColor: 'var(--bg-inset)',

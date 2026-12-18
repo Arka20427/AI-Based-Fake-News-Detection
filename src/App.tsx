@@ -19,6 +19,7 @@ import {
   PredictionResult,
   SampleArticle,
 } from './types/detector';
+import { toIsoDateString } from './utils/dateFormat';
 
 const HISTORY_STORAGE_KEY = 'veritasml_prediction_history_v1';
 const THEME_STORAGE_KEY = 'veritasml_theme_dark';
@@ -33,9 +34,7 @@ export function App() {
   const [headline, setHeadline] = useState<string>('');
   const [body, setBody] = useState<string>('');
   const [sourceUrl, setSourceUrl] = useState<string>('');
-  const [incidentDate, setIncidentDate] = useState<string>(
-    new Date().toISOString().slice(0, 10)
-  );
+  const [incidentDate, setIncidentDate] = useState<string>('');
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -53,10 +52,10 @@ export function App() {
     const updateScrollNav = () => {
       const doc = document.documentElement;
       const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
-      const y = window.scrollY;
+      const y = Math.max(window.scrollY, doc.scrollTop);
       setScrollNav({
-        canScrollUp: maxScroll > 80 && y > 120,
-        canScrollDown: maxScroll > 80 && y < maxScroll - 80,
+        canScrollUp: maxScroll > 16 && y > 16,
+        canScrollDown: maxScroll > 16 && y < maxScroll - 16,
       });
     };
 
@@ -65,13 +64,14 @@ export function App() {
     window.addEventListener('resize', updateScrollNav);
     const observer = new ResizeObserver(updateScrollNav);
     observer.observe(document.body);
+    observer.observe(document.documentElement);
 
     return () => {
       window.removeEventListener('scroll', updateScrollNav);
       window.removeEventListener('resize', updateScrollNav);
       observer.disconnect();
     };
-  }, [activeTab, result]);
+  }, [activeTab, result, crossCheckMatches.length, isAnalyzing]);
 
   const [history, setHistory] = useState<PredictionResult[]>(() => {
     try {
@@ -168,7 +168,8 @@ export function App() {
       sample.headline,
       sample.body,
       sample.sourceUrl,
-      selectedModel
+      selectedModel,
+      incidentDate
     );
     setResult(prediction);
   };
@@ -188,7 +189,8 @@ export function App() {
       article.headline,
       article.body,
       article.sourceUrl,
-      selectedModel
+      selectedModel,
+      incidentDate
     );
     setResult(localPrediction);
     setActiveTab('analyzer');
@@ -222,6 +224,7 @@ export function App() {
     setHeadline('');
     setBody('');
     setSourceUrl('');
+    setIncidentDate('');
     setResult(null);
     setErrorMsg(null);
     setCrossCheckMatches([]);
@@ -244,6 +247,7 @@ export function App() {
     setHeadline(item.headline);
     setBody(item.body);
     setSourceUrl(item.sourceUrl ?? '');
+    setIncidentDate(toIsoDateString(item.incidentDate));
     setSelectedModel(item.modelId);
     setResult(item);
     setCrossCheckMatches([]);
@@ -277,7 +281,7 @@ export function App() {
             onChangeHeadline={setHeadline}
             onChangeBody={setBody}
             onChangeSourceUrl={setSourceUrl}
-            onChangeIncidentDate={setIncidentDate}
+            onChangeIncidentDate={(val) => setIncidentDate(toIsoDateString(val))}
             onChangeModel={setSelectedModel}
             onLoadSample={handleLoadSample}
             onClear={handleClear}
@@ -336,12 +340,12 @@ export function App() {
       </footer>
 
       {(scrollNav.canScrollUp || scrollNav.canScrollDown) && (
-        <div className="fixed bottom-5 right-5 z-40 flex flex-col gap-2">
+        <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2">
           {scrollNav.canScrollUp && (
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border shadow-md transition-transform hover:scale-105"
+              className="group flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border opacity-85 shadow-md transition-all hover:scale-110 hover:opacity-100"
               style={{
                 backgroundColor: 'var(--accent-ink)',
                 borderColor: 'var(--border-strong)',
@@ -350,7 +354,7 @@ export function App() {
               aria-label="Scroll to top"
               title="Scroll up"
             >
-              <ArrowUp className="h-4 w-4" />
+              <ArrowUp className="h-4 w-4 transition-transform group-hover:-translate-y-0.5" />
             </button>
           )}
           {scrollNav.canScrollDown && (
@@ -359,7 +363,7 @@ export function App() {
               onClick={() =>
                 window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })
               }
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border shadow-md transition-transform hover:scale-105"
+              className="group flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border opacity-85 shadow-md transition-all hover:scale-110 hover:opacity-100"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-strong)',
@@ -368,7 +372,7 @@ export function App() {
               aria-label="Scroll to bottom"
               title="Scroll down"
             >
-              <ArrowDown className="h-4 w-4" />
+              <ArrowDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" />
             </button>
           )}
         </div>

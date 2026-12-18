@@ -11,6 +11,7 @@ import {
   TokenAttribution,
   VerdictLabel,
 } from '../types/detector';
+import { toIsoDateString } from '../utils/dateFormat';
 import { detectIndianContext } from '../utils/indianContext';
 
 const FAKE_LEXICON: Record<string, { weight: number; reason: string }> = {
@@ -358,7 +359,8 @@ export function runLocalInference(
   headline: string,
   body: string,
   sourceUrl: string,
-  modelId: ModelId
+  modelId: ModelId,
+  incidentDate?: string
 ): PredictionResult {
   const start = performance.now();
   const benchmark = MODEL_BENCHMARKS.find((m) => m.id === modelId) ?? MODEL_BENCHMARKS[0];
@@ -509,6 +511,7 @@ export function runLocalInference(
     summary,
     indianContext: indianCheck.isIndian,
     sourceTrustNote,
+    incidentDate: toIsoDateString(incidentDate) || undefined,
     headlineTokens,
     bodyHighlights,
     metrics,
@@ -650,10 +653,11 @@ export async function analyzeNewsArticle(
   apiConfig: ApiConfig
 ): Promise<PredictionResult> {
   const { headline, body, sourceUrl = '', incidentDate = '', modelId } = params;
+  const isoIncidentDate = toIsoDateString(incidentDate);
 
   if (!apiConfig.useRemoteApi || !apiConfig.endpointUrl.trim()) {
     await new Promise((resolve) => setTimeout(resolve, 260));
-    return runLocalInference(headline, body, sourceUrl, modelId);
+    return runLocalInference(headline, body, sourceUrl, modelId, isoIncidentDate);
   }
 
   const controller = new AbortController();
@@ -669,7 +673,7 @@ export async function analyzeNewsArticle(
         body,
         text: body,
         url: sourceUrl || undefined,
-        incident_date: incidentDate || undefined,
+        incident_date: isoIncidentDate || null,
         model: modelId,
       }),
       signal: controller.signal,
@@ -767,7 +771,10 @@ export async function analyzeNewsArticle(
         typeof payload.checked_sources === 'number' ? payload.checked_sources : undefined,
       indianContext,
       modelBreakdown,
-      incidentDate: incidentDate || undefined,
+      incidentDate:
+        toIsoDateString(
+          typeof payload.incident_date === 'string' ? payload.incident_date : isoIncidentDate
+        ) || undefined,
     };
   } finally {
     clearTimeout(timer);

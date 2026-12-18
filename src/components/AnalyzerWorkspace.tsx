@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { MODEL_BENCHMARKS, SAMPLE_ARTICLES } from '../data/corpusData';
 import { MatchedArticle, ModelId, PredictionResult, SampleArticle } from '../types/detector';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 import { detectIndianContext } from '../utils/indianContext';
 
 interface AnalyzerWorkspaceProps {
@@ -59,7 +60,7 @@ export const AnalyzerWorkspace: React.FC<AnalyzerWorkspaceProps> = ({
   useRemoteApi,
   isAnalyzing,
   errorMsg,
-  result,
+  result: rawResult,
   onChangeHeadline,
   onChangeBody,
   onChangeSourceUrl,
@@ -68,9 +69,9 @@ export const AnalyzerWorkspace: React.FC<AnalyzerWorkspaceProps> = ({
   onLoadSample,
   onClear,
   onAnalyze,
-  crossCheckMatches,
+  crossCheckMatches: rawCrossCheckMatches,
   isCrossChecking,
-  crossCheckStatus,
+  crossCheckStatus: rawCrossCheckStatus,
   onCrossCheckIndianNews,
   onReportCyberCell,
 }) => {
@@ -79,6 +80,39 @@ export const AnalyzerWorkspace: React.FC<AnalyzerWorkspaceProps> = ({
   const [showSamples, setShowSamples] = React.useState(true);
   const [showCyberSteps, setShowCyberSteps] = React.useState(true);
   const [showEvidencePanel, setShowEvidencePanel] = React.useState(true);
+  const [clearedSnapshot, setClearedSnapshot] = React.useState<{
+    result: PredictionResult | null;
+    matches: MatchedArticle[];
+    status: string | null;
+  } | null>(null);
+
+  const hasInputs = Boolean(headline.trim() || body.trim() || sourceUrl.trim());
+
+  React.useEffect(() => {
+    if (!hasInputs && (rawResult || rawCrossCheckMatches.length > 0 || rawCrossCheckStatus)) {
+      setClearedSnapshot({
+        result: rawResult,
+        matches: rawCrossCheckMatches,
+        status: rawCrossCheckStatus,
+      });
+    } else if (
+      (!rawResult && rawCrossCheckMatches.length === 0 && !rawCrossCheckStatus) ||
+      (hasInputs && clearedSnapshot && rawResult !== clearedSnapshot.result)
+    ) {
+      setClearedSnapshot(null);
+    }
+  }, [hasInputs, rawResult, rawCrossCheckMatches, rawCrossCheckStatus, clearedSnapshot]);
+
+  const result =
+    hasInputs && (!clearedSnapshot || rawResult !== clearedSnapshot.result) ? rawResult : null;
+  const crossCheckMatches =
+    hasInputs && (!clearedSnapshot || rawCrossCheckMatches !== clearedSnapshot.matches)
+      ? rawCrossCheckMatches
+      : [];
+  const crossCheckStatus =
+    hasInputs && (!clearedSnapshot || rawCrossCheckStatus !== clearedSnapshot.status)
+      ? rawCrossCheckStatus
+      : null;
   const wordCount = `${headline} ${body}`.trim()
     ? `${headline} ${body}`.trim().split(/\s+/).length
     : 0;
@@ -86,6 +120,7 @@ export const AnalyzerWorkspace: React.FC<AnalyzerWorkspaceProps> = ({
 
   const activeBenchmark =
     MODEL_BENCHMARKS.find((m) => m.id === selectedModel) ?? MODEL_BENCHMARKS[0];
+  const displayedIncidentDate = formatDateDDMMYYYY(result?.incidentDate);
   const isVerifiedLiveResult =
     result?.engineMode === 'svm-ensemble' &&
     (result.verdict === 'REAL' || result.realProbability >= 65);
@@ -128,6 +163,7 @@ export const AnalyzerWorkspace: React.FC<AnalyzerWorkspaceProps> = ({
   };
   const handleReset = () => {
     setShowShortHeadlineWarning(false);
+    setClearedSnapshot(null);
     onClear();
   };
 
@@ -569,6 +605,23 @@ export const AnalyzerWorkspace: React.FC<AnalyzerWorkspaceProps> = ({
                       Model scores — WELFake: {result.modelBreakdown.WELFake?.toFixed(2) ?? '—'} · IFND:{' '}
                       {result.modelBreakdown.IFND?.toFixed(2) ?? '—'}
                     </p>
+                  )}
+
+                  {displayedIncidentDate && (
+                    <div
+                      className="mt-3 flex items-center justify-between rounded-xl border px-3 py-2 text-xs"
+                      style={{
+                        backgroundColor: 'var(--bg-inset)',
+                        borderColor: 'var(--border-hairline)',
+                      }}
+                    >
+                      <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                        Incident Date
+                      </span>
+                      <span className="font-mono-tech font-medium" style={{ color: 'var(--text-primary)' }}>
+                        {displayedIncidentDate}
+                      </span>
+                    </div>
                   )}
 
                   {result.sourceUrl && (
