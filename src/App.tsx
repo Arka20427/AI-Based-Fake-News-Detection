@@ -7,8 +7,9 @@ import { CorpusModelsView } from './components/CorpusModelsView';
 import { CyberCellReportView } from './components/CyberCellReportView';
 import { ActiveTab, Header } from './components/Header';
 import { IndianNewsFeedView } from './components/IndianNewsFeedView';
+import { VERIFY_URL, resolveVerifyUrl } from './config/apiConfig';
+import { useBackendWarmup } from './hooks/useBackendWarmup';
 import {
-  API_BASE_URL,
   analyzeNewsArticle,
   crossCheckIndianNewspapers,
   runLocalInference,
@@ -86,19 +87,18 @@ export function App() {
 
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => ({
     useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA !== 'true',
-    endpointUrl: `${API_BASE_URL}/api/verify`,
+    endpointUrl: VERIFY_URL,
     timeoutMs: 10000,
   }));
 
-  // Wake up the Live Python ML Endpoint as soon as the user opens the app
-  useEffect(() => {
-    if (!apiConfig.useRemoteApi) return;
-    const controller = new AbortController();
-    fetch(`${API_BASE_URL}/health`, { signal: controller.signal }).catch(() => {
-      // Ignore warm-up errors; explicit analysis requests surface connection issues
+  const handleUpdateApiConfig = (next: ApiConfig) => {
+    setApiConfig({
+      ...next,
+      endpointUrl: resolveVerifyUrl(next.endpointUrl),
     });
-    return () => controller.abort();
-  }, [apiConfig.useRemoteApi]);
+  };
+
+  useBackendWarmup(apiConfig.useRemoteApi, apiConfig.endpointUrl);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -314,7 +314,7 @@ export function App() {
         {activeTab === 'indian-news' && (
           <IndianNewsFeedView
             apiConfig={apiConfig}
-            onUpdateApiConfig={setApiConfig}
+            onUpdateApiConfig={handleUpdateApiConfig}
             onInspectArticle={handleInspectFeedArticle}
           />
         )}
@@ -351,7 +351,7 @@ export function App() {
           <div className="w-full max-w-xl" onClick={(e) => e.stopPropagation()}>
             <ApiConnectView
               apiConfig={apiConfig}
-              onUpdateApiConfig={setApiConfig}
+              onUpdateApiConfig={handleUpdateApiConfig}
               onClose={() => setIsModelServerOpen(false)}
             />
           </div>

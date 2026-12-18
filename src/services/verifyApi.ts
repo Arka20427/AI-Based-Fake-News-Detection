@@ -1,3 +1,9 @@
+import {
+  API_BASE_URL,
+  DEFAULT_BACKEND_URL,
+  normalizeBackendBaseUrl,
+  resolveVerifyUrl,
+} from '../config/apiConfig';
 import { MODEL_BENCHMARKS } from '../data/corpusData';
 import { FALLBACK_INDIAN_ARTICLES, INDIAN_NEWS_SOURCES } from '../data/indianNewspapers';
 import {
@@ -14,15 +20,7 @@ import {
 import { toIsoDateString } from '../utils/dateFormat';
 import { detectIndianContext } from '../utils/indianContext';
 
-export const DEFAULT_BACKEND_URL = 'https://satyapakh-backend.vercel.app';
-
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  DEFAULT_BACKEND_URL
-)
-  .trim()
-  .replace(/\/+$/, '');
+export { API_BASE_URL, DEFAULT_BACKEND_URL };
 
 const FAKE_LEXICON: Record<string, { weight: number; reason: string }> = {
   unbelievable: { weight: -0.34, reason: 'Sensationalist hyperbole' },
@@ -530,9 +528,7 @@ export function runLocalInference(
 }
 
 export function getBackendBaseUrl(apiConfig: ApiConfig): string {
-  const url = apiConfig.endpointUrl.trim();
-  if (!url) return API_BASE_URL;
-  return url.replace(/\/(?:api\/verify|predict)\/?$/, '').replace(/\/+$/, '');
+  return normalizeBackendBaseUrl(apiConfig.endpointUrl || API_BASE_URL);
 }
 
 async function fetchJsonFromBackend<T>(
@@ -701,6 +697,63 @@ export async function crossCheckIndianNewspapers(
   }
 }
 
+const TRANSIENT_RETRY_STATUSES = new Set([405, 502, 503]);
+
+async function postVerifyWithWakeRetry(
+  verifyUrl: string,
+  healthUrl: string,
+  requestBody: string,
+  timeoutMs: number
+): Promise<unknown> {
+  const sendVerify = async (): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(verifyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: requestBody,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let response = await sendVerify();
+  const contentType = response.headers.get('content-type') ?? '';
+  const shouldWakeAndRetry =
+    TRANSIENT_RETRY_STATUSES.has(response.status) ||
+    (response.ok && !contentType.includes('application/json'));
+
+  if (shouldWakeAndRetry) {
+    const wakeController = new AbortController();
+    const wakeTimer = setTimeout(() => wakeController.abort(), Math.min(5000, timeoutMs));
+    try {
+      await fetch(healthUrl, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: wakeController.signal,
+      }).catch(() => undefined);
+    } finally {
+      clearTimeout(wakeTimer);
+    }
+    response = await sendVerify();
+  }
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} from ML API`);
+  }
+
+  const finalContentType = response.headers.get('content-type') ?? '';
+  if (!finalContentType.includes('application/json')) {
+    throw new Error(`Expected JSON from ML API (${finalContentType || 'non-JSON response'})`);
+  }
+
+  return response.json();
+}
+
 export async function analyzeNewsArticle(
   params: {
     headline: string;
@@ -714,40 +767,35 @@ export async function analyzeNewsArticle(
   const { headline, body, sourceUrl = '', incidentDate = '', modelId } = params;
   const isoIncidentDate = toIsoDateString(incidentDate);
 
-  if (!apiConfig.useRemoteApi || !apiConfig.endpointUrl.trim()) {
+  if (!apiConfig.useRemoteApi) {
     await new Promise((resolve) => setTimeout(resolve, 260));
     return runLocalInference(headline, body, sourceUrl, modelId, isoIncidentDate);
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs || 8000);
+  const verifyUrl = resolveVerifyUrl(apiConfig.endpointUrl);
+  const healthUrl = `${getBackendBaseUrl(apiConfig)}/health`;
+  const timeoutMs = Math.max(apiConfig.timeoutMs || 10000, 12000);
+  const requestBody = JSON.stringify({
+    title: headline,
+    body,
+    text: body,
+    url: sourceUrl || undefined,
+    incident_date: isoIncidentDate || null,
+    model: modelId,
+  });
   const start = performance.now();
 
-  try {
-    const response = await fetch(apiConfig.endpointUrl.trim(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: headline,
-        body,
-        text: body,
-        url: sourceUrl || undefined,
-        incident_date: isoIncidentDate || null,
-        model: modelId,
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} from ML API`);
-    }
-
-    const rawPayload: unknown = await response.json();
-    const payload =
-      rawPayload && typeof rawPayload === 'object'
-        ? (rawPayload as Record<string, unknown>)
-        : {};
-    const localFallback = runLocalInference(headline, body, sourceUrl, modelId);
+  const rawPayload: unknown = await postVerifyWithWakeRetry(
+    verifyUrl,
+    healthUrl,
+    requestBody,
+    timeoutMs
+  );
+  const payload =
+    rawPayload && typeof rawPayload === 'object'
+      ? (rawPayload as Record<string, unknown>)
+      : {};
+  const localFallback = runLocalInference(headline, body, sourceUrl, modelId);
 
     const rawRealProb =
       typeof payload.real_prob === 'number'
@@ -835,7 +883,4 @@ export async function analyzeNewsArticle(
           typeof payload.incident_date === 'string' ? payload.incident_date : isoIncidentDate
         ) || undefined,
     };
-  } finally {
-    clearTimeout(timer);
-  }
 }
