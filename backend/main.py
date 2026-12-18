@@ -363,6 +363,7 @@ app = FastAPI(title="SatyaPakh Fake News Detection & Indian Newspaper Server API
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=r"https://.*\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -732,6 +733,7 @@ def _extract_linguistic_delta(headline: str, body: str, url: str | None) -> dict
     }
 
 
+@app.get("/")
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
