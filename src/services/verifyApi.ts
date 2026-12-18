@@ -14,6 +14,12 @@ import {
 import { toIsoDateString } from '../utils/dateFormat';
 import { detectIndianContext } from '../utils/indianContext';
 
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || 'https://satyapakh-backend.vercel.app'
+)
+  .trim()
+  .replace(/\/+$/, '');
+
 const FAKE_LEXICON: Record<string, { weight: number; reason: string }> = {
   unbelievable: { weight: -0.34, reason: 'Sensationalist hyperbole' },
   shocking: { weight: -0.32, reason: 'Emotional clickbait trigger' },
@@ -519,10 +525,10 @@ export function runLocalInference(
   };
 }
 
-function getBackendBaseUrl(apiConfig: ApiConfig): string {
+export function getBackendBaseUrl(apiConfig: ApiConfig): string {
   const url = apiConfig.endpointUrl.trim();
-  if (!url) return 'http://localhost:8000';
-  return url.replace(/\/(?:api\/verify|predict)\/?$/, '').replace(/\/$/, '');
+  if (!url) return API_BASE_URL;
+  return url.replace(/\/(?:api\/verify|predict)\/?$/, '').replace(/\/+$/, '');
 }
 
 export async function fetchIndianNewsFeed(

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, Newspaper, PlugZap, Server, Terminal } from 'lucide-react';
 import { INDIAN_NEWS_SOURCES } from '../data/indianNewspapers';
+import { API_BASE_URL, getBackendBaseUrl } from '../services/verifyApi';
 import { ApiConfig } from '../types/detector';
 
 interface ApiConnectViewProps {
@@ -64,9 +65,7 @@ export const ApiConnectView: React.FC<ApiConnectViewProps> = ({
   const [newsServerPing, setNewsServerPing] = useState<string | null>(null);
   const [isTestingNews, setIsTestingNews] = useState(false);
 
-  const newsBaseUrl = (apiConfig.endpointUrl.trim() || 'http://localhost:8000/api/verify')
-    .replace(/\/(?:api\/verify|predict)\/?$/, '')
-    .replace(/\/$/, '');
+  const newsBaseUrl = getBackendBaseUrl(apiConfig);
 
   const handleCopySnippet = async () => {
     await navigator.clipboard.writeText(FASTAPI_SNIPPET);
@@ -205,7 +204,7 @@ export const ApiConnectView: React.FC<ApiConnectViewProps> = ({
             type="url"
             value={apiConfig.endpointUrl}
             onChange={(e) => onUpdateApiConfig({ ...apiConfig, endpointUrl: e.target.value })}
-            placeholder="http://localhost:8000/api/verify"
+            placeholder={`${API_BASE_URL}/api/verify`}
             className="font-mono-tech w-full rounded-xl border px-3.5 py-2 text-xs outline-none"
             style={{
               backgroundColor: 'var(--bg-inset)',

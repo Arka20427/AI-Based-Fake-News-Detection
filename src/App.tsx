@@ -8,6 +8,7 @@ import { CyberCellReportView } from './components/CyberCellReportView';
 import { ActiveTab, Header } from './components/Header';
 import { IndianNewsFeedView } from './components/IndianNewsFeedView';
 import {
+  API_BASE_URL,
   analyzeNewsArticle,
   crossCheckIndianNewspapers,
   runLocalInference,
@@ -82,17 +83,11 @@ export function App() {
     }
   });
 
-  const [apiConfig, setApiConfig] = useState<ApiConfig>(() => {
-    const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(
-      /\/$/,
-      ''
-    );
-    return {
-      useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA === 'false',
-      endpointUrl: `${apiBaseUrl}/api/verify`,
-      timeoutMs: 10000,
-    };
-  });
+  const [apiConfig, setApiConfig] = useState<ApiConfig>(() => ({
+    useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA === 'false',
+    endpointUrl: `${API_BASE_URL}/api/verify`,
+    timeoutMs: 10000,
+  }));
 
   useEffect(() => {
     const root = document.documentElement;
