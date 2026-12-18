@@ -8,7 +8,6 @@ import { CyberCellReportView } from './components/CyberCellReportView';
 import { ActiveTab, Header } from './components/Header';
 import { IndianNewsFeedView } from './components/IndianNewsFeedView';
 import {
-  API_BASE_URL,
   analyzeNewsArticle,
   crossCheckIndianNewspapers,
   runLocalInference,
@@ -85,7 +84,7 @@ export function App() {
 
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => ({
     useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA === 'false',
-    endpointUrl: `${API_BASE_URL}/api/verify`,
+    endpointUrl: 'https://satyapakh-backend.vercel.app/api/verify',
     timeoutMs: 10000,
   }));
 
