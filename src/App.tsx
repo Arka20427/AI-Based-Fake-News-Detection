@@ -314,6 +314,7 @@ export function App() {
         {activeTab === 'indian-news' && (
           <IndianNewsFeedView
             apiConfig={apiConfig}
+            onUpdateApiConfig={setApiConfig}
             onInspectArticle={handleInspectFeedArticle}
           />
         )}

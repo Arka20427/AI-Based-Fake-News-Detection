@@ -3,22 +3,25 @@ import {
   ExternalLink,
   Globe2,
   Newspaper,
+  Power,
   Radio,
   RefreshCw,
   ScanSearch,
   Server,
 } from 'lucide-react';
 import { INDIAN_NEWS_SOURCES } from '../data/indianNewspapers';
-import { fetchIndianNewsFeed } from '../services/verifyApi';
+import { fetchIndianNewsFeed, wakeBackendServer } from '../services/verifyApi';
 import { ApiConfig, IndianNewsArticle } from '../types/detector';
 
 interface IndianNewsFeedViewProps {
   apiConfig: ApiConfig;
+  onUpdateApiConfig?: (next: ApiConfig) => void;
   onInspectArticle: (article: { headline: string; body: string; sourceUrl: string }) => void;
 }
 
 export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
   apiConfig,
+  onUpdateApiConfig,
   onInspectArticle,
 }) => {
   const [language, setLanguage] = useState<'all' | 'bn' | 'en'>('all');
@@ -28,6 +31,7 @@ export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
   const [feedMode, setFeedMode] = useState<'live-server' | 'fallback'>('fallback');
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isStartingServer, setIsStartingServer] = useState(false);
 
   const loadFeed = useCallback(async () => {
     setIsLoading(true);
@@ -40,10 +44,56 @@ export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
       setServerStatus(res.serverStatus);
       setFeedMode(res.mode);
       setStatusNote(res.errorNote ?? null);
+      if (
+        res.mode === 'live-server' &&
+        res.resolvedBaseUrl &&
+        onUpdateApiConfig &&
+        apiConfig.endpointUrl !== `${res.resolvedBaseUrl}/api/verify`
+      ) {
+        onUpdateApiConfig({
+          ...apiConfig,
+          endpointUrl: `${res.resolvedBaseUrl}/api/verify`,
+        });
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [language, selectedSourceId, apiConfig]);
+  }, [language, selectedSourceId, apiConfig, onUpdateApiConfig]);
+
+  const handleTurnOnServer = async () => {
+    setIsStartingServer(true);
+    setStatusNote(null);
+    let activeConfig = apiConfig;
+    try {
+      const { resolvedBaseUrl } = await wakeBackendServer(apiConfig);
+      const nextEndpoint = `${resolvedBaseUrl}/api/verify`;
+      if (!apiConfig.useRemoteApi || apiConfig.endpointUrl !== nextEndpoint) {
+        activeConfig = {
+          ...apiConfig,
+          useRemoteApi: true,
+          endpointUrl: nextEndpoint,
+        };
+        onUpdateApiConfig?.(activeConfig);
+      }
+      const res = await fetchIndianNewsFeed(
+        { language, sourceId: selectedSourceId || undefined },
+        activeConfig
+      );
+      setArticles(res.articles);
+      setServerStatus(res.serverStatus);
+      setFeedMode(res.mode);
+      setStatusNote(res.errorNote ?? null);
+    } catch (err) {
+      setFeedMode('fallback');
+      setStatusNote(
+        err instanceof Error
+          ? `Could not wake news server (${err.message}). Showing offline Indian newspaper samples.`
+          : 'Could not wake news server. Showing offline Indian newspaper samples.'
+      );
+    } finally {
+      setIsStartingServer(false);
+    }
+  };
 
   useEffect(() => {
     loadFeed();
@@ -98,8 +148,32 @@ export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
 
             <button
               type="button"
+              onClick={handleTurnOnServer}
+              disabled={isLoading || isStartingServer}
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-opacity disabled:opacity-50"
+              style={{
+                backgroundColor:
+                  feedMode === 'live-server' ? 'var(--real-bg)' : 'var(--real-bar)',
+                borderColor:
+                  feedMode === 'live-server' ? 'var(--real-border)' : 'var(--real-bar)',
+                color: feedMode === 'live-server' ? 'var(--real-text)' : '#ffffff',
+              }}
+              title="Wake up the FastAPI server and connect live Indian newspaper RSS feeds"
+            >
+              <Power className={`h-3.5 w-3.5 ${isStartingServer ? 'animate-pulse' : ''}`} />
+              <span>
+                {isStartingServer
+                  ? 'Starting Server...'
+                  : feedMode === 'live-server'
+                    ? 'Server On'
+                    : 'Turn On Server'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={loadFeed}
-              disabled={isLoading}
+              disabled={isLoading || isStartingServer}
               className="flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-opacity disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--accent-ink)',

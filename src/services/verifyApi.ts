@@ -14,10 +14,12 @@ import {
 import { toIsoDateString } from '../utils/dateFormat';
 import { detectIndianContext } from '../utils/indianContext';
 
+export const DEFAULT_BACKEND_URL = 'https://satyapakh-backend.vercel.app';
+
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  'https://satyapakh-backend.vercel.app'
+  DEFAULT_BACKEND_URL
 )
   .trim()
   .replace(/\/+$/, '');
@@ -533,6 +535,57 @@ export function getBackendBaseUrl(apiConfig: ApiConfig): string {
   return url.replace(/\/(?:api\/verify|predict)\/?$/, '').replace(/\/+$/, '');
 }
 
+async function fetchJsonFromBackend<T>(
+  baseUrl: string,
+  path: string,
+  init?: RequestInit
+): Promise<{ data: T; resolvedBaseUrl: string }> {
+  const candidates =
+    baseUrl !== DEFAULT_BACKEND_URL ? [baseUrl, DEFAULT_BACKEND_URL] : [baseUrl];
+  let lastError: Error = new Error('Backend request failed');
+
+  for (const candidate of candidates) {
+    try {
+      const res = await fetch(`${candidate}${path}`, init);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(`Expected JSON from ${candidate}, received ${contentType || 'non-JSON'}`);
+      }
+      const data = (await res.json()) as T;
+      return { data, resolvedBaseUrl: candidate };
+    } catch (err) {
+      if (init?.signal?.aborted) {
+        throw err instanceof Error ? err : new Error('Request timed out');
+      }
+      lastError = err instanceof Error ? err : new Error('Network error');
+    }
+  }
+
+  throw lastError;
+}
+
+export async function wakeBackendServer(
+  apiConfig: ApiConfig
+): Promise<{ resolvedBaseUrl: string }> {
+  const baseUrl = getBackendBaseUrl(apiConfig);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(apiConfig.timeoutMs || 10000, 15000));
+
+  try {
+    const { resolvedBaseUrl } = await fetchJsonFromBackend<{ status?: string }>(
+      baseUrl,
+      '/health',
+      { signal: controller.signal }
+    );
+    return { resolvedBaseUrl };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchIndianNewsFeed(
   params: { language?: 'all' | 'en' | 'bn'; sourceId?: string },
   apiConfig: ApiConfig
@@ -540,6 +593,7 @@ export async function fetchIndianNewsFeed(
   articles: IndianNewsArticle[];
   serverStatus: Record<string, string>;
   mode: 'live-server' | 'fallback';
+  resolvedBaseUrl?: string;
   errorNote?: string;
 }> {
   const { language = 'all', sourceId } = params;
@@ -548,23 +602,22 @@ export async function fetchIndianNewsFeed(
   if (sourceId) query.set('source_id', sourceId);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs || 6500);
+  const timer = setTimeout(() => controller.abort(), Math.max(apiConfig.timeoutMs || 10000, 15000));
 
   try {
-    const res = await fetch(`${baseUrl}/news/feed?${query.toString()}`, {
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as {
+    const { data, resolvedBaseUrl } = await fetchJsonFromBackend<{
       articles?: IndianNewsArticle[];
       serverStatus?: Record<string, string>;
-    };
+    }>(baseUrl, `/news/feed?${query.toString()}`, {
+      signal: controller.signal,
+    });
     const liveArticles = Array.isArray(data.articles) ? data.articles : [];
     if (liveArticles.length > 0) {
       return {
         articles: liveArticles,
         serverStatus: data.serverStatus ?? {},
         mode: 'live-server',
+        resolvedBaseUrl,
       };
     }
     throw new Error('No live RSS items returned from newspaper servers');
@@ -598,20 +651,18 @@ export async function crossCheckIndianNewspapers(
 }> {
   const baseUrl = getBackendBaseUrl(apiConfig);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), apiConfig.timeoutMs || 6500);
+  const timer = setTimeout(() => controller.abort(), Math.max(apiConfig.timeoutMs || 10000, 15000));
 
   try {
-    const res = await fetch(`${baseUrl}/news/cross-check`, {
+    const { data } = await fetchJsonFromBackend<{
+      matches?: MatchedArticle[];
+      checkedSources?: number;
+    }>(baseUrl, '/news/cross-check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ headline, language: 'all', limit: 5 }),
       signal: controller.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as {
-      matches?: MatchedArticle[];
-      checkedSources?: number;
-    };
     return {
       matches: Array.isArray(data.matches) ? data.matches : [],
       checkedSources: data.checkedSources ?? 0,
