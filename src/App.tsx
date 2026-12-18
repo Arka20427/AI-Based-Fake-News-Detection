@@ -8,6 +8,7 @@ import { CyberCellReportView } from './components/CyberCellReportView';
 import { ActiveTab, Header } from './components/Header';
 import { IndianNewsFeedView } from './components/IndianNewsFeedView';
 import {
+  API_BASE_URL,
   analyzeNewsArticle,
   crossCheckIndianNewspapers,
   runLocalInference,
@@ -26,6 +27,7 @@ const THEME_STORAGE_KEY = 'veritasml_theme_dark';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyzer');
+  const [isModelServerOpen, setIsModelServerOpen] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(() => {
     return localStorage.getItem(THEME_STORAGE_KEY) === 'true';
   });
@@ -84,7 +86,7 @@ export function App() {
 
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => ({
     useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA === 'false',
-    endpointUrl: 'https://satyapakh-backend.vercel.app/api/verify',
+    endpointUrl: `${API_BASE_URL}/api/verify`,
     timeoutMs: 10000,
   }));
 
@@ -127,7 +129,7 @@ export function App() {
     } catch (err) {
       setErrorMsg(
         err instanceof Error
-          ? `${err.message}. Check your API Connect tab or switch back to Mock mode.`
+          ? `${err.message}. Check your Model Server settings or switch back to Mock Mode.`
           : 'Prediction failed.'
       );
     } finally {
@@ -249,6 +251,15 @@ export function App() {
     setActiveTab('analyzer');
   };
 
+  useEffect(() => {
+    if (!isModelServerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsModelServerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModelServerOpen]);
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header
@@ -258,6 +269,8 @@ export function App() {
         onToggleTheme={() => setIsDark((d) => !d)}
         apiConfig={apiConfig}
         historyCount={history.length}
+        isModelServerOpen={isModelServerOpen}
+        onOpenModelServer={() => setIsModelServerOpen((prev) => !prev)}
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
@@ -314,14 +327,25 @@ export function App() {
             onClearHistory={() => setHistory([])}
           />
         )}
-
-        {activeTab === 'api' && (
-          <ApiConnectView
-            apiConfig={apiConfig}
-            onUpdateApiConfig={setApiConfig}
-          />
-        )}
       </main>
+
+      {isModelServerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Model Server settings"
+          onClick={() => setIsModelServerOpen(false)}
+        >
+          <div className="w-full max-w-xl" onClick={(e) => e.stopPropagation()}>
+            <ApiConnectView
+              apiConfig={apiConfig}
+              onUpdateApiConfig={setApiConfig}
+              onClose={() => setIsModelServerOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       <footer
         className="border-t py-4 text-center text-xs"

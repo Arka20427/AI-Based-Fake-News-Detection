@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FileWarning,
+  Mail,
   PhoneCall,
   Scale,
   ShieldAlert,
@@ -18,6 +19,17 @@ interface CyberCellReportViewProps {
   lastResult: PredictionResult | null;
   defaultIncidentDate?: string;
 }
+
+const STATE_CYBER_CELL_EMAILS: Record<string, string> = {
+  'West Bengal': 'ncrp-ccw@policewb.gov.in',
+  Delhi: 'ncrp.delhi@delhipolice.gov.in',
+  Maharashtra: 'ig.cbr-mah@gov.in',
+  Karnataka: 'spctrcid@ksp.gov.in',
+  'Tamil Nadu': 'sp1-ccdtnpolice@gov.in',
+  'Uttar Pradesh': 'adg-cybercrime.lu@up.gov.in',
+  Gujarat: 'cc-cid@gujarat.gov.in',
+  Telangana: 'director-tscsb@tspolice.gov.in',
+};
 
 const REPORTING_STEPS = [
   {
@@ -84,33 +96,56 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
     setTimeout(() => setCopiedHelpline(false), 1800);
   };
 
-  const dossierText = [
-    '=== NATIONAL CYBER CRIME REPORTING DOSSIER (INDIA) ===',
-    `Submission Target: National Cyber Crime Reporting Portal (https://cybercrime.gov.in) / Helpline 1930`,
+  const receiverEmail = STATE_CYBER_CELL_EMAILS[stateUt];
+  const emailSubject = `Cyber Crime Complaint: ${category} (${stateUt})`;
+
+  const verificationLines = lastResult
+    ? [
+        `ML Model Verification: ${lastResult.modelName} | Verdict: ${lastResult.verdict} (${lastResult.fakeProbability}% Fake Probability, ${lastResult.realProbability}% Real Probability)`,
+        `Forensic Summary: ${lastResult.summary}`,
+        ...(lastResult.keySignals.length > 0
+          ? [
+              `Detected Signals: ${lastResult.keySignals.map((s) => `${s.label} [${s.impact}]`).join('; ')}`,
+            ]
+          : []),
+      ]
+    : ['ML Model Verification: Manual submission (no active scan loaded)'];
+
+  const notesLines = reporterNotes.trim()
+    ? ['', 'Additional Details / Impact:', reporterNotes.trim()]
+    : [];
+
+  const emailBody = [
+    'Respected Sir/Madam,',
+    '',
+    'I am writing to formally report a case of suspected fake news and public misinformation currently circulating online, which may cause public panic, reputational harm, or fraud.',
+    '',
+    'Incident Details:',
     `Incident Date: ${formatDateDDMMYYYY(incidentDate) || '[Not specified]'}`,
     `State / UT Jurisdiction: ${stateUt}`,
-    `Incident Category: ${category}`,
-    `Originating Platform / Channel: ${platform}`,
+    `Category: ${category}`,
+    `Platform / Channel: ${platform}`,
+    `Headline / Claim: ${claimHeadline.trim() || '[Not specified]'}`,
+    `Suspect URL / Source: ${suspectUrl.trim() || '[Forwarded message / No direct URL]'}`,
     '',
-    '--- Suspected Fake News / Rumor Details ---',
-    `Headline / Claim: ${claimHeadline || '[Not specified]'}`,
-    `Suspect URL / Source: ${suspectUrl || '[Forwarded message / No direct URL]'}`,
+    'Verification Summary:',
+    ...verificationLines,
+    ...notesLines,
     '',
-    '--- AI Forensic Verification Summary ---',
-    lastResult
-      ? `ML Model: ${lastResult.modelName} | Verdict: ${lastResult.verdict} (${lastResult.fakeProbability}% Fake Probability, ${lastResult.realProbability}% Real Probability)`
-      : 'ML Model: Manual submission (no active scan loaded)',
-    lastResult ? `Forensic Summary: ${lastResult.summary}` : '',
-    lastResult && lastResult.keySignals.length > 0
-      ? `Detected Signals: ${lastResult.keySignals.map((s) => `${s.label} [${s.impact}]`).join('; ')}`
-      : '',
+    'I have preserved the available details and request the Cyber Cell to kindly look into this matter and take appropriate action. I am available to share any additional screenshots or information if required.',
     '',
-    '--- Complainant Narrative / Impact ---',
-    reporterNotes.trim() ||
-      'Suspected fabricated news / misleading claim circulating digitally that may cause public panic, reputational harm, or fraud.',
-  ]
-    .filter(Boolean)
-    .join('\n');
+    'Submitted via National Cyber Crime Reporting Portal (https://cybercrime.gov.in) / Helpline 1930 reference.',
+    '',
+    'Sincerely,',
+    '[Your Name]',
+    '[Your Contact Number]',
+    '[Your Email Address]',
+  ].join('\n');
+
+  const dossierText = `Subject: ${emailSubject}\n\n${emailBody}`;
+  const gmailComposeHref = `https://mail.google.com/mail/?view=cm&fs=1${
+    receiverEmail ? `&to=${encodeURIComponent(receiverEmail)}` : ''
+  }&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
 
   const handleCopyDossier = async () => {
     await navigator.clipboard.writeText(dossierText);
@@ -551,38 +586,87 @@ export const CyberCellReportView: React.FC<CyberCellReportViewProps> = ({
             </div>
 
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                  Generated Cyber Cell Complaint Text
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyDossier}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--bg-inset)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-                    <span>{copied ? 'Copied' : 'Copy Draft'}</span>
-                  </button>
+              <div className="mb-2 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    Generated Cyber Cell Complaint Text
+                  </span>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={handleDownloadDossier}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--bg-inset)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Download .txt</span>
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      Receiver Email (Cyber Cell):
+                    </span>{' '}
+                    {receiverEmail ? (
+                      <span className="font-mono-tech" style={{ color: 'var(--text-primary)' }}>
+                        {receiverEmail}
+                      </span>
+                    ) : (
+                      <span>
+                        Not mapped — check State/UT contacts at{' '}
+                        <a
+                          href="https://cybercrime.gov.in"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline"
+                          style={{ color: 'var(--accent-ink)' }}
+                        >
+                          https://cybercrime.gov.in
+                        </a>
+                      </span>
+                    )}
+                  </p>
+
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={gmailComposeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={
+                        receiverEmail
+                          ? `Open pre-filled Gmail draft to ${receiverEmail}`
+                          : 'Open pre-filled Gmail draft'
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--bg-inset)',
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>Open Email Draft</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyDossier}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--bg-inset)',
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {copied ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+                      <span>{copied ? 'Copied' : 'Copy Draft'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadDossier}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--bg-inset)',
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download .txt</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 

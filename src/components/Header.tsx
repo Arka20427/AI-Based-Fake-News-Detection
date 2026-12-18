@@ -5,14 +5,14 @@ import {
   History,
   Moon,
   Newspaper,
-  PlugZap,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Sun,
 } from 'lucide-react';
 import { ApiConfig } from '../types/detector';
 
-export type ActiveTab = 'analyzer' | 'indian-news' | 'cybercell' | 'models' | 'batch' | 'api';
+export type ActiveTab = 'analyzer' | 'indian-news' | 'cybercell' | 'models' | 'batch';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -21,15 +21,16 @@ interface HeaderProps {
   onToggleTheme: () => void;
   apiConfig: ApiConfig;
   historyCount: number;
+  isModelServerOpen: boolean;
+  onOpenModelServer: () => void;
 }
 
 const NAV_ITEMS: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'analyzer', label: 'Analyzer', icon: Activity },
-  { id: 'indian-news', label: 'India News API', icon: Newspaper },
+  { id: 'indian-news', label: 'India News', icon: Newspaper },
   { id: 'cybercell', label: 'Cyber Cell 1930', icon: ShieldAlert },
   { id: 'models', label: 'Models', icon: Database },
   { id: 'batch', label: 'History', icon: History },
-  { id: 'api', label: 'API Connect', icon: PlugZap },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -39,6 +40,8 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   apiConfig,
   historyCount,
+  isModelServerOpen,
+  onOpenModelServer,
 }) => {
   return (
     <header
@@ -119,30 +122,53 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Status & Theme Toggle */}
+        {/* Status, Model Server & Theme Toggle */}
         <div className="order-2 flex items-center gap-2 md:order-3">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+            style={{
+              backgroundColor: apiConfig.useRemoteApi ? 'var(--real-bg)' : 'var(--fake-bg)',
+              borderColor: apiConfig.useRemoteApi ? 'var(--real-border)' : 'var(--fake-border)',
+              color: apiConfig.useRemoteApi ? 'var(--real-text)' : 'var(--fake-text)',
+            }}
+            title={
+              apiConfig.useRemoteApi
+                ? `Connected to live ML endpoint (${apiConfig.endpointUrl})`
+                : 'Mock Mode (Built-in Heuristic) active'
+            }
+          >
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span
+                className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75"
+                style={{
+                  backgroundColor: apiConfig.useRemoteApi ? '#10b981' : '#ef4444',
+                }}
+              />
+              <span
+                className="relative inline-flex h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: apiConfig.useRemoteApi ? '#10b981' : '#ef4444',
+                }}
+              />
+            </span>
+            <span className="whitespace-nowrap">
+              {apiConfig.useRemoteApi ? 'API Connected' : 'Mock Mode'}
+            </span>
+          </span>
+
           <button
             type="button"
-            onClick={() => onSelectTab('api')}
-            className="hidden cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors sm:flex"
+            onClick={onOpenModelServer}
+            className="flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors"
             style={{
-              backgroundColor: 'var(--bg-surface)',
+              backgroundColor: isModelServerOpen ? 'var(--accent-ink)' : 'var(--bg-surface)',
               borderColor: 'var(--border-hairline)',
-              color: 'var(--text-secondary)',
+              color: isModelServerOpen ? (isDark ? '#0c1017' : '#ffffff') : 'var(--text-secondary)',
             }}
-            title="Configure ML inference engine"
+            title="Configure Mock Mode or Live Python ML Endpoint"
           >
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{
-                backgroundColor: apiConfig.useRemoteApi ? '#10b981' : '#f59e0b',
-              }}
-            />
-            <span>
-              {apiConfig.useRemoteApi
-                ? 'SVM Ensemble (WELFake + IFND)'
-                : 'Mock mode'}
-            </span>
+            <Server className="h-3.5 w-3.5" />
+            <span className="whitespace-nowrap">Model Server</span>
           </button>
 
           <button

@@ -15,7 +15,9 @@ import { toIsoDateString } from '../utils/dateFormat';
 import { detectIndianContext } from '../utils/indianContext';
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || 'https://satyapakh-backend.vercel.app'
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  'https://satyapakh-backend.vercel.app'
 )
   .trim()
   .replace(/\/+$/, '');
