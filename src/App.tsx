@@ -85,10 +85,20 @@ export function App() {
   });
 
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => ({
-    useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA === 'false',
+    useRemoteApi: import.meta.env.VITE_USE_MOCK_DATA !== 'true',
     endpointUrl: `${API_BASE_URL}/api/verify`,
     timeoutMs: 10000,
   }));
+
+  // Wake up the Live Python ML Endpoint as soon as the user opens the app
+  useEffect(() => {
+    if (!apiConfig.useRemoteApi) return;
+    const controller = new AbortController();
+    fetch(`${API_BASE_URL}/health`, { signal: controller.signal }).catch(() => {
+      // Ignore warm-up errors; explicit analysis requests surface connection issues
+    });
+    return () => controller.abort();
+  }, [apiConfig.useRemoteApi]);
 
   useEffect(() => {
     const root = document.documentElement;
