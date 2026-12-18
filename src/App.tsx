@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { ApiConnectView } from './components/ApiConnectView';
 import { AnalyzerWorkspace } from './components/AnalyzerWorkspace';
@@ -7,8 +7,13 @@ import { CorpusModelsView } from './components/CorpusModelsView';
 import { CyberCellReportView } from './components/CyberCellReportView';
 import { ActiveTab, Header } from './components/Header';
 import { IndianNewsFeedView } from './components/IndianNewsFeedView';
-import { VERIFY_URL, resolveVerifyUrl } from './config/apiConfig';
-import { useBackendWarmup } from './hooks/useBackendWarmup';
+import {
+  HEALTH_URL,
+  NEWS_FEED_URL,
+  NEWS_SOURCES_URL,
+  VERIFY_URL,
+  resolveVerifyUrl,
+} from './config/apiConfig';
 import {
   analyzeNewsArticle,
   crossCheckIndianNewspapers,
@@ -91,14 +96,26 @@ export function App() {
     timeoutMs: 10000,
   }));
 
-  const handleUpdateApiConfig = (next: ApiConfig) => {
+  const handleUpdateApiConfig = useCallback((next: ApiConfig) => {
     setApiConfig({
       ...next,
       endpointUrl: resolveVerifyUrl(next.endpointUrl),
     });
-  };
+  }, []);
 
-  useBackendWarmup(apiConfig.useRemoteApi, apiConfig.endpointUrl);
+  const hasWarmedBackendRef = useRef(false);
+
+  useEffect(() => {
+    if (hasWarmedBackendRef.current || !apiConfig.useRemoteApi) return;
+    hasWarmedBackendRef.current = true;
+
+    void Promise.allSettled([
+      fetch(HEALTH_URL, { method: 'GET', cache: 'no-store' }),
+      fetch(NEWS_SOURCES_URL, { method: 'GET', cache: 'no-store' }),
+      fetch(NEWS_FEED_URL, { method: 'GET', cache: 'no-store' }),
+    ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;

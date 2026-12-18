@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
   Globe2,
@@ -33,56 +33,68 @@ export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [isStartingServer, setIsStartingServer] = useState(false);
 
-  const loadFeed = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await fetchIndianNewsFeed(
-        { language, sourceId: selectedSourceId || undefined },
-        apiConfig
-      );
-      setArticles(res.articles);
-      setServerStatus(res.serverStatus);
-      setFeedMode(res.mode);
-      setStatusNote(res.errorNote ?? null);
-      if (
-        res.mode === 'live-server' &&
-        res.resolvedBaseUrl &&
-        onUpdateApiConfig &&
-        apiConfig.endpointUrl !== `${res.resolvedBaseUrl}/api/verify`
-      ) {
-        onUpdateApiConfig({
-          ...apiConfig,
-          endpointUrl: `${res.resolvedBaseUrl}/api/verify`,
-        });
+  const apiConfigRef = useRef(apiConfig);
+  apiConfigRef.current = apiConfig;
+  const onUpdateApiConfigRef = useRef(onUpdateApiConfig);
+  onUpdateApiConfigRef.current = onUpdateApiConfig;
+  const requestIdRef = useRef(0);
+
+  const fetchFeed = useCallback(
+    async (lang: 'all' | 'bn' | 'en', sourceId: string) => {
+      const requestId = ++requestIdRef.current;
+      const currentConfig = apiConfigRef.current;
+      setIsLoading(true);
+      try {
+        const res = await fetchIndianNewsFeed(
+          { language: lang, sourceId: sourceId || undefined },
+          currentConfig
+        );
+        if (requestId !== requestIdRef.current) return;
+        setArticles(res.articles);
+        setServerStatus(res.serverStatus);
+        setFeedMode(res.mode);
+        setStatusNote(res.errorNote ?? null);
+        if (
+          res.mode === 'live-server' &&
+          res.resolvedBaseUrl &&
+          currentConfig.endpointUrl !== `${res.resolvedBaseUrl}/api/verify`
+        ) {
+          onUpdateApiConfigRef.current?.({
+            ...currentConfig,
+            endpointUrl: `${res.resolvedBaseUrl}/api/verify`,
+          });
+        }
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setIsLoading(false);
+        }
       }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [language, selectedSourceId, apiConfig, onUpdateApiConfig]);
+    },
+    []
+  );
+
+  const handleRefreshFeeds = () => {
+    void fetchFeed(language, selectedSourceId);
+  };
 
   const handleTurnOnServer = async () => {
     setIsStartingServer(true);
     setStatusNote(null);
-    let activeConfig = apiConfig;
+    const currentConfig = apiConfigRef.current;
+    let activeConfig = currentConfig;
     try {
-      const { resolvedBaseUrl } = await wakeBackendServer(apiConfig);
+      const { resolvedBaseUrl } = await wakeBackendServer(currentConfig);
       const nextEndpoint = `${resolvedBaseUrl}/api/verify`;
-      if (!apiConfig.useRemoteApi || apiConfig.endpointUrl !== nextEndpoint) {
+      if (!currentConfig.useRemoteApi || currentConfig.endpointUrl !== nextEndpoint) {
         activeConfig = {
-          ...apiConfig,
+          ...currentConfig,
           useRemoteApi: true,
           endpointUrl: nextEndpoint,
         };
-        onUpdateApiConfig?.(activeConfig);
+        apiConfigRef.current = activeConfig;
+        onUpdateApiConfigRef.current?.(activeConfig);
       }
-      const res = await fetchIndianNewsFeed(
-        { language, sourceId: selectedSourceId || undefined },
-        activeConfig
-      );
-      setArticles(res.articles);
-      setServerStatus(res.serverStatus);
-      setFeedMode(res.mode);
-      setStatusNote(res.errorNote ?? null);
+      await fetchFeed(language, selectedSourceId);
     } catch (err) {
       setFeedMode('fallback');
       setStatusNote(
@@ -96,8 +108,8 @@ export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
   };
 
   useEffect(() => {
-    loadFeed();
-  }, [loadFeed]);
+    void fetchFeed(language, selectedSourceId);
+  }, [language, selectedSourceId, fetchFeed]);
 
   const totalCount = INDIAN_NEWS_SOURCES.length;
   const bnCount = INDIAN_NEWS_SOURCES.filter((s) => s.language === 'bn').length;
@@ -172,7 +184,7 @@ export const IndianNewsFeedView: React.FC<IndianNewsFeedViewProps> = ({
 
             <button
               type="button"
-              onClick={loadFeed}
+              onClick={handleRefreshFeeds}
               disabled={isLoading || isStartingServer}
               className="flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-opacity disabled:opacity-50"
               style={{
