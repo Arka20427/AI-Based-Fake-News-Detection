@@ -90,17 +90,6 @@ INDIAN_NEWS_SOURCES: list[dict[str, str]] = [
         "trustTier": "Regional Daily",
     },
     {
-        "id": "zee24ghanta",
-        "name": "Zee 24 Ghanta",
-        "nativeName": "জি ২৪ ঘণ্টা",
-        "language": "bn",
-        "domain": "zeenews.india.com/bengali",
-        "rssUrl": "https://zeenews.india.com/bengali/india.xml",
-        "category": "West Bengal & India",
-        "headquarters": "Kolkata",
-        "trustTier": "Broadcast Digital",
-    },
-    {
         "id": "news18bangla",
         "name": "News18 Bangla",
         "nativeName": "নিউজ১৮ বাংলা",
@@ -220,7 +209,6 @@ TRUSTED_GLOBAL_DOMAINS = {
     "sangbadpratidin.in",
     "bengali.abplive.com",
     "bartamanpatrika.com",
-    "zeenews.india.com",
     "bengali.news18.com",
 }
 
